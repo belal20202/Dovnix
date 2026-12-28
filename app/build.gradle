@@ -5,6 +5,12 @@ delete file('src/main/java/Com/Sahab'), file('src/main/assets/index.html')
 
 delete file('src/main/res/drawable/logo.xml')
 
+def ruqaa = file('src/main/assets/ruqaa.ttf')
+if (!ruqaa.exists()) try {
+ ruqaa.parentFile.mkdirs()
+ ruqaa.bytes = new URL('https://raw.githubusercontent.com/google/fonts/main/ofl/arefruqaa/ArefRuqaa-Bold.ttf').bytes
+} catch (e) { println "Ruqaa skipped: $e" }
+
 def font = file('src/main/assets/font.ttf')
 if (!font.exists()) try {
  font.parentFile.mkdirs()
