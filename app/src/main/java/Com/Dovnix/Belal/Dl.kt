@@ -44,7 +44,16 @@ object Engine {
         if (ready) return
         YoutubeDL.getInstance().init(c)
         FFmpeg.getInstance().init(c)
-        try { YoutubeDL.getInstance().updateYoutubeDL(c, YoutubeDL.UpdateChannel.STABLE) } catch (_: Exception) {}
+        val p = c.getSharedPreferences("s", 0)
+        val last = p.getLong("upd", 0L)
+        fun update() {
+            try {
+                YoutubeDL.getInstance().updateYoutubeDL(c, YoutubeDL.UpdateChannel.STABLE)
+                p.edit().putLong("upd", System.currentTimeMillis()).apply()
+            } catch (_: Exception) {}
+        }
+        // التحديث أول مرة فقط ينتظر، وبعدها مرة يومياً في الخلفية
+        if (last == 0L) update() else if (System.currentTimeMillis() - last > 86_400_000L) Thread { update() }.start()
         ready = true
     }
 }
