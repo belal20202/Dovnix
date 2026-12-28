@@ -96,20 +96,14 @@ class Main : ComponentActivity() {
     }
 
     @Composable fun Waves() {
-        val move = rememberInfiniteTransition(label = "")
-        val t by move.animateFloat(0f, 1f, infiniteRepeatable(tween(5000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "")
+        val t by rememberInfiniteTransition(label = "").animateFloat(-1f, 1f, infiniteRepeatable(tween(6000), RepeatMode.Reverse), label = "")
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width; val h = size.height
-            listOf(Triple(Blue, .24f, 1f), Triple(Purple, .29f, -1f), Triple(Cyan, .33f, .6f)).forEach { (c, y, d) ->
-                val s = d * (t - .5f) * h * .07f
-                val p = Path().apply {
-                    moveTo(0f, h * y)
-                    cubicTo(w * .3f, h * (y - .08f) + s, w * .6f, h * (y + .1f) - s, w, h * (y - .05f))
-                    lineTo(w, h * (y + .02f))
-                    cubicTo(w * .6f, h * (y + .14f) - s, w * .3f, h * (y - .04f) + s, 0f, h * (y + .05f))
-                    close()
-                }
-                drawPath(p, Brush.horizontalGradient(listOf(c.copy(.45f), c.copy(.05f))))
+            listOf(Triple(Blue, Offset(w * .1f, h * .12f), .9f), Triple(Purple, Offset(w * .95f, h * .38f), .85f),
+                Triple(Cyan, Offset(w * .05f, h * .72f), .7f), Triple(Color(0xFFFFB627), Offset(w * .85f, h * .02f), .45f),
+                Triple(Color(0xFFD936F5), Offset(w * .8f, h * .95f), .75f)).forEachIndexed { i, (c, o, r) ->
+                val at = o + Offset(t * w * .06f * (if (i % 2 == 0) 1 else -1), t * h * .025f)
+                drawCircle(Brush.radialGradient(listOf(c.copy(.30f), Color.Transparent), at, w * r), w * r, at)
             }
         }
     }
@@ -196,7 +190,7 @@ class Main : ComponentActivity() {
             when (page) {
                 0 -> {
                     Title("Dovnix")
-                    Text(tr("لتحميل الفيديوهات\nوالصوتيات من جميع المنصات", "بۆ دابەزاندنی ڤیدیۆ و دەنگ\nلە سەکۆکانەوە", "Download videos and audio\nfrom your platforms"), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(tr("لتحميل الفيديوهات\nوالصوتيات من مختلف المنصات", "بۆ دابەزاندنی ڤیدیۆ و دەنگ\nلە سەکۆکانەوە", "Download videos and audio\nfrom your platforms"), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Hero()
                     TextField(link, { link = it }, Modifier.fillMaxWidth().border(1.dp, Purple.copy(.6f), RoundedCornerShape(22.dp)), singleLine = true, shape = RoundedCornerShape(22.dp),
                         placeholder = { Text(tr("أدخل رابط الفيديو هنا ...", "بەستەر لێرە دابنێ ...", "Paste link here ...")) },
@@ -204,6 +198,13 @@ class Main : ComponentActivity() {
                         trailingIcon = { IconButton({ link = getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString() ?: "" }) { Icon(Icons.Rounded.ContentPaste, "paste") } },
                         colors = TextFieldDefaults.colors(focusedContainerColor = Panel, unfocusedContainerColor = Panel, focusedTextColor = Color.White, unfocusedTextColor = Color.White,
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                        FilledTonalButton({
+                            link = getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString() ?: ""; msg = ""
+                        }, Modifier.weight(1f)) { Icon(Icons.Rounded.ContentPaste, null); Spacer(Modifier.width(6.dp)); Text(tr("لصق الرابط", "لکاندن", "Paste link")) }
+                        OutlinedButton({ link = ""; msg = "" }, Modifier.weight(1f), enabled = link != "") {
+                            Icon(Icons.Rounded.Delete, null); Spacer(Modifier.width(6.dp)); Text(tr("مسح الرابط", "سڕینەوە", "Clear link")) }
+                    }
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
                         listOf(Triple(false, tr("الفيديو", "ڤیدیۆ", "Video"), Blue), Triple(true, tr("الصوت فقط", "تەنها دەنگ", "Audio only"), Purple)).forEach { (a, n, c) ->
                             Column(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(c, c.copy(.55f))))
@@ -247,14 +248,7 @@ class Main : ComponentActivity() {
             Policy()
             Glow(tr("موافق", "ڕازیم", "OK"), null) { policy = false }
         }
-        play?.let { u ->
-            Dialog({ play = null }) {
-                AndroidView({ c -> VideoView(c).apply {
-                    setVideoURI(u); setMediaController(MediaController(c).also { it.setAnchorView(this) })
-                    setOnPreparedListener { start() }
-                } }, Modifier.fillMaxWidth().height(420.dp))
-            }
-        }
+        play?.let { u -> Player(u) { play = null } }
     }
 
     @Composable fun Policy() {
@@ -331,7 +325,7 @@ class Main : ComponentActivity() {
     }
 
     @Composable fun Platforms() {
-        (platforms + Triple("more", "المزيد", Purple)).chunked(3).forEach { row ->
+        platforms.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { row.forEach { Chip(it, Modifier.weight(1f)) } }
         }
     }
@@ -358,6 +352,9 @@ class Main : ComponentActivity() {
             Text("تحميل سريع .. بدون حدود", fontWeight = FontWeight.Bold)
             CircularProgressIndicator(color = Purple, trackColor = Blue)
             Text("جاري التحميل ...")
+            val ruqaa = remember { if (assets.list("")?.contains("ruqaa.ttf") == true) FontFamily(Font("ruqaa.ttf", assets)) else FontFamily.Serif }
+            Text("صُنع بكل حب في أرض الرافدين", textAlign = TextAlign.Center, style = TextStyle(fontFamily = ruqaa, fontSize = 24.sp,
+                brush = Brush.horizontalGradient(listOf(Color(0xFFFFC845), Color(0xFFFF7AD9), Purple, Cyan))))
             Bars()
         }
     }
@@ -453,6 +450,53 @@ class Main : ComponentActivity() {
                         .putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null)) }) { Icon(Icons.Rounded.Share, "share") }
                 }
                 IconButton({ if (!done) send("cancel", id); Store.remove(id); refresh() }) { Icon(Icons.Rounded.Close, "remove") }
+            }
+        }
+    }
+
+    @Composable fun Player(u: Uri, close: () -> Unit) {
+        val audio = remember(u) { contentResolver.getType(u)?.startsWith("audio") == true }
+        var view by remember { mutableStateOf<VideoView?>(null) }
+        var playing by remember { mutableStateOf(true) }
+        var pos by remember { mutableIntStateOf(0) }
+        var dur by remember { mutableIntStateOf(0) }
+        var ratio by remember { mutableFloatStateOf(16f / 9f) }
+        var failed by remember { mutableStateOf(false) }
+        LaunchedEffect(u) { while (true) { view?.let { pos = it.currentPosition; playing = it.isPlaying }; delay(300) } }
+        DisposableEffect(u) { onDispose { view?.stopPlayback() } }
+        fun time(ms: Int) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
+        Dialog(close, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            CompositionLocalProvider(LocalContentColor provides Color.White, LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Column(Modifier.fillMaxSize().background(Navy).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconButton(close, Modifier.align(Alignment.Start)) { Icon(Icons.Rounded.Close, "close") }
+                    Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
+                        AndroidView({ c -> VideoView(c).apply {
+                            setOnPreparedListener { mp ->
+                                dur = mp.duration
+                                if (mp.videoHeight > 0) ratio = mp.videoWidth.toFloat() / mp.videoHeight
+                                start()
+                            }
+                            setOnErrorListener { _, _, _ -> failed = true; true }
+                            setOnCompletionListener { playing = false }
+                            setVideoURI(u); view = this
+                        } }, if (audio) Modifier.size(1.dp) else Modifier.aspectRatio(ratio))
+                        if (audio) Box(Modifier.size(220.dp).shadow(30.dp, CircleShape, spotColor = Purple).clip(CircleShape).background(Grad), Alignment.Center) {
+                            Icon(Icons.Rounded.MusicNote, "audio", Modifier.size(110.dp))
+                        }
+                        if (failed) Text(tr("تعذر تشغيل الملف", "پەخش نەکرا", "Cannot play this file"), Modifier.background(Navy).padding(12.dp))
+                    }
+                    if (audio) Bars()
+                    Slider(pos.toFloat(), { pos = it.toInt(); view?.seekTo(pos) }, valueRange = 0f..dur.coerceAtLeast(1).toFloat(),
+                        colors = SliderDefaults.colors(thumbColor = Cyan, activeTrackColor = Purple))
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(time(pos)); Text(time(dur)) }
+                    Row(Modifier.padding(bottom = 16.dp), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
+                        IconButton({ view?.let { it.seekTo((it.currentPosition - 10000).coerceAtLeast(0)) } }) { Icon(Icons.Rounded.Replay10, "back") }
+                        Box(Modifier.size(70.dp).clip(CircleShape).background(Grad).clickable {
+                            view?.let { if (it.isPlaying) it.pause() else it.start(); playing = it.isPlaying }
+                        }, Alignment.Center) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "play", Modifier.size(40.dp)) }
+                        IconButton({ view?.let { it.seekTo(it.currentPosition + 10000) } }) { Icon(Icons.Rounded.Forward10, "forward") }
+                    }
+                }
             }
         }
     }
