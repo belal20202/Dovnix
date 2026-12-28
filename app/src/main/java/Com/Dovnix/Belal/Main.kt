@@ -33,6 +33,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -55,11 +56,29 @@ class Main : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Store.load(this)
+        jobs.launch { try { Engine.init(applicationContext) } catch (_: Exception) {} }
         lang = prefs.getString("lang", "") ?: ""
         take(intent)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         setContent { App() }
     }
+    private val jobs = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cache = HashMap<String, Deferred<Video>>()
+    private fun supported(text: String): String? {
+        val u = Regex("https?://\\S+").find(text)?.value ?: return null
+        val host = Uri.parse(u).host ?: ""
+        return u.takeIf { Regex("(^|\\.)(youtube\\.com|youtu\\.be|facebook\\.com|fb\\.watch|instagram\\.com|tiktok\\.com|x\\.com|twitter\\.com)$").containsMatchIn(host) }
+    }
+    private fun info(u: String): Deferred<Video> = cache[u]?.takeUnless { it.isCancelled } ?: jobs.async {
+        Engine.init(applicationContext)
+        val v = YoutubeDL.getInstance().getInfo(YoutubeDLRequest(u).apply { addOption("--no-playlist") })
+        val all = v.formats.orEmpty().filter { it.vcodec != "none" && it.height > 0 }
+        val best = all.filter { it.vcodec?.startsWith("avc") != false }.ifEmpty { all }
+        val sizes = best.groupBy { if (it.width > 0) minOf(it.width, it.height) else it.height }
+            .mapValues { e -> e.value.maxOf { maxOf(it.fileSize, it.fileSizeApproximate) } }
+        Video(u, v.title ?: "", v.thumbnail ?: "", sizes.keys.sortedDescending(), sizes, v.duration)
+    }.also { cache[u] = it }
+
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); take(i) }
     private fun take(i: Intent?) { if (i?.action == Intent.ACTION_SEND) shared = i.getStringExtra(Intent.EXTRA_TEXT) ?: "" }
 
@@ -112,9 +131,10 @@ class Main : ComponentActivity() {
         val move = rememberInfiniteTransition(label = "")
         val y by move.animateFloat(-7f, 7f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "")
         Image(painterResource(R.drawable.logo), "Dovnix", Modifier.size(logo.dp).offset(y = y.dp))
-        Text(buildAnnotatedString { append("DOVNI"); withStyle(SpanStyle(Purple)) { append("X") } },
-            style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic)
-        Text("Download Beyond Limits", color = Color(0xFF9AA3D0))
+        Text(buildAnnotatedString { append("DOVNI"); withStyle(SpanStyle(Purple)) { append("X") } }, maxLines = 1, softWrap = false,
+            style = MaterialTheme.typography.displayMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
+            fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic)
+        Text("حمّل بلا حدود", color = Color(0xFF9AA3D0))
     }
 
     @Composable fun Glow(text: String, icon: ImageVector?, click: () -> Unit) {
@@ -151,33 +171,20 @@ class Main : ComponentActivity() {
         fun go(i: Int) { scope.launch { pager.animateScrollToPage(i) } }
         LaunchedEffect(Unit) { while (true) { json = Store.json(); delay(700) } }
         LaunchedEffect(shared) { if (shared != "") { link = Regex("https?://\\S+").find(shared)?.value ?: shared; go(0); shared = "" } }
-        var watch by remember { mutableStateOf<String?>(null) }
         var policy by remember { mutableStateOf(false) }
         var audioOnly by remember { mutableStateOf(false) }
         BackHandler(pager.currentPage != 0) { go(0) }
 
         fun fetch() {
-            val u = Regex("https?://\\S+").find(link)?.value
-            val host = u?.let { Uri.parse(it).host } ?: ""
-            if (u == null || !Regex("(^|\\.)(youtube\\.com|youtu\\.be|facebook\\.com|fb\\.watch|instagram\\.com|tiktok\\.com|x\\.com|twitter\\.com)$").containsMatchIn(host)) {
-                msg = tr("أدخل رابطاً مدعوماً", "بەستەرێکی پشتگیریکراو دابنێ", "Enter a supported link"); return
-            }
+            val u = supported(link) ?: run { msg = tr("أدخل رابطاً مدعوماً", "بەستەرێکی پشتگیریکراو دابنێ", "Enter a supported link"); return }
             busy = true; msg = ""
             scope.launch {
-                try {
-                    val v = withContext(Dispatchers.IO) { Engine.init(applicationContext); YoutubeDL.getInstance().getInfo(u) }
-                    val all = v.formats.orEmpty().filter { it.vcodec != "none" && it.height > 0 }
-                    val best = all.filter { it.vcodec?.startsWith("avc") != false }.ifEmpty { all }
-                    val list = best.map { if (it.width > 0) minOf(it.width, it.height) else it.height }.distinct().sortedDescending()
-                    val sizes = best.groupBy { if (it.width > 0) minOf(it.width, it.height) else it.height }
-                        .mapValues { e -> e.value.maxOf { maxOf(it.fileSize, it.fileSizeApproximate) } }
-                    video = Video(u, v.title ?: "", v.thumbnail ?: "", list, sizes, v.duration)
-                } catch (e: Exception) {
-                    msg = tr("تعذر جلب الفيديو. تحقق من الرابط والإنترنت، وقد يكون خاصاً.", "نەتوانرا ڤیدیۆکە بهێنرێت.", "Could not fetch. Check the link and internet; it may be private.")
-                }
+                try { video = info(u).await() }
+                catch (e: Exception) { msg = tr("تعذر جلب الفيديو. تحقق من الرابط والإنترنت، وقد يكون خاصاً.", "نەتوانرا ڤیدیۆکە بهێنرێت.", "Could not fetch. Check the link and internet; it may be private.") }
                 busy = false
             }
         }
+        LaunchedEffect(link) { supported(link)?.let { delay(400); info(it) } }
 
         val tabs = listOf(
             Icons.Rounded.Home to tr("الرئيسية", "سەرەکی", "Home"),
@@ -195,7 +202,6 @@ class Main : ComponentActivity() {
                     TextField(link, { link = it }, Modifier.fillMaxWidth().border(1.dp, Purple.copy(.6f), RoundedCornerShape(22.dp)), singleLine = true, shape = RoundedCornerShape(22.dp),
                         placeholder = { Text(tr("أدخل رابط الفيديو هنا ...", "بەستەر لێرە دابنێ ...", "Paste link here ...")) },
                         leadingIcon = { Icon(Icons.Rounded.Link, null) },
-                        trailingIcon = { IconButton({ link = getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString() ?: "" }) { Icon(Icons.Rounded.ContentPaste, "paste") } },
                         colors = TextFieldDefaults.colors(focusedContainerColor = Panel, unfocusedContainerColor = Panel, focusedTextColor = Color.White, unfocusedTextColor = Color.White,
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
@@ -217,7 +223,7 @@ class Main : ComponentActivity() {
                     if (msg != "") Text(msg, color = Color(0xFFFF8A9B), textAlign = TextAlign.Center)
                     Platforms()
                 }
-                1 -> Library(json, { watch = it }, { play = it }) { json = Store.json() }
+                1 -> Library(json, { play = it }) { json = Store.json() }
                 else -> {
                     Title(tr("الإعدادات", "ڕێکخستنەکان", "Settings"))
                     Box2 {
@@ -238,11 +244,11 @@ class Main : ComponentActivity() {
                 Quality(v, audioOnly) { q ->
                     val id = Store.add(v.url, audioOnly, q)
                     Store.set(id, "name", v.title); Store.set(id, "img", v.img)
-                    send("add", id); video = null; link = ""; watch = id
+                    send("add", id); video = null; link = ""; json = Store.json(); go(1)
+                    android.widget.Toast.makeText(this@Main, tr("تم نقل التحميل إلى قسم تحميلاتي", "گوازرایەوە بۆ دابەزاندنەکانم", "Moved to My downloads"), android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }
-        watch?.let { id -> Full(tr("جاري التحميل", "دادەبەزێت", "Downloading"), { watch = null; go(1) }) { Progress(id, json) } }
         if (policy) Full(tr("سياسة الخصوصية", "سیاسەتی تایبەتێتی", "Privacy Policy"), { policy = false }) {
             Icon(Icons.Rounded.Shield, null, Modifier.size(120.dp), Blue)
             Policy()
@@ -281,7 +287,7 @@ class Main : ComponentActivity() {
     }
 
     @Composable fun Title(t: String) {
-        Text(t, style = MaterialTheme.typography.displayMedium.copy(brush = Brush.horizontalGradient(listOf(Color.White, Purple, Cyan))),
+        Text(t, maxLines = 1, softWrap = false, style = MaterialTheme.typography.displayMedium.copy(brush = Brush.horizontalGradient(listOf(Color.White, Purple, Cyan))),
             fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic)
     }
 
@@ -390,34 +396,7 @@ class Main : ComponentActivity() {
         else -> tr("فشل التحميل", "سەرکەوتوو نەبوو", "Failed")
     }
 
-    @Composable fun Progress(id: String, json: String) {
-        val a = JSONArray(json)
-        val x = (0 until a.length()).map { a.getJSONObject(it) }.find { it.getString("id") == id } ?: return
-        val state = x.getString("state")
-        val p by animateFloatAsState(x.getInt("pct") / 100f, tween(700), label = "")
-        Spacer(Modifier.height(24.dp))
-        Box(Modifier.size(220.dp), Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val line = Stroke(14.dp.toPx(), cap = StrokeCap.Round)
-                drawCircle(Panel, size.minDimension / 2, style = line)
-                drawArc(Brush.sweepGradient(listOf(Purple, Cyan, Purple)), -90f, 360f * p, false, style = line)
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.Download, null, Modifier.size(40.dp))
-                Text("${x.getInt("pct")}%", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Black)
-            }
-        }
-        Text(x.getString("name"), textAlign = TextAlign.Center, maxLines = 3)
-        Text(status(state))
-        Bars()
-        when (state) {
-            "run", "wait" -> Glow(tr("إيقاف مؤقت", "وەستان", "Pause"), Icons.Rounded.Pause) { send("pause", id) }
-            "pause", "error" -> Glow(tr("استئناف", "بەردەوامبوون", "Resume"), Icons.Rounded.PlayArrow) { send("resume", id) }
-        }
-        if (state != "done") TextButton({ send("cancel", id) }) { Text(tr("إلغاء", "هەڵوەشاندنەوە", "Cancel")) }
-    }
-
-    @Composable fun Library(json: String, watch: (String) -> Unit, play: (Uri) -> Unit, refresh: () -> Unit) {
+    @Composable fun Library(json: String, play: (Uri) -> Unit, refresh: () -> Unit) {
         var filter by remember { mutableIntStateOf(0) }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Text(tr("تحميلاتي", "دابەزاندنەکانم", "My downloads"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -436,7 +415,10 @@ class Main : ComponentActivity() {
         items.forEach { x ->
             val id = x.getString("id")
             val done = x.getString("state") == "done"
-            Row(Modifier.fillMaxWidth().clickable { if (!done) watch(id) }, verticalAlignment = Alignment.CenterVertically) {
+            val state = x.getString("state")
+            val p by animateFloatAsState(x.getInt("pct") / 100f, tween(600), label = "")
+            Box2 {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(x.optString("img"), null, Modifier.size(84.dp, 62.dp).clip(RoundedCornerShape(12.dp)).background(Panel), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text(x.getString("name"), maxLines = 1, fontWeight = FontWeight.Bold)
@@ -449,7 +431,21 @@ class Main : ComponentActivity() {
                     IconButton({ startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(contentResolver.getType(u) ?: "*/*")
                         .putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null)) }) { Icon(Icons.Rounded.Share, "share") }
                 }
-                IconButton({ if (!done) send("cancel", id); Store.remove(id); refresh() }) { Icon(Icons.Rounded.Close, "remove") }
+                if (done) IconButton({ Store.remove(id); refresh() }) { Icon(Icons.Rounded.Close, "remove") }
+            }
+            if (!done) {
+                LinearProgressIndicator({ p }, Modifier.fillMaxWidth().height(8.dp).clip(CircleShape), color = Cyan, trackColor = Color.White.copy(.1f))
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                    val active = state == "run" || state == "wait"
+                    FilledTonalButton({ send(if (active) "pause" else "resume", id) }, Modifier.weight(1f)) {
+                        Icon(if (active) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
+                        Text(if (active) tr("إيقاف مؤقت", "وەستان", "Pause") else tr("استئناف", "بەردەوامبوون", "Resume"))
+                    }
+                    OutlinedButton({ send("cancel", id) }, Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.Close, null); Text(tr("إلغاء", "هەڵوەشاندنەوە", "Cancel"))
+                    }
+                }
+            }
             }
         }
     }
