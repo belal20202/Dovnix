@@ -67,6 +67,7 @@ class Main : ComponentActivity() {
     private fun supported(text: String): String? {
         val u = Regex("https?://\\S+").find(text)?.value ?: return null
         val host = Uri.parse(u).host ?: ""
+        if ('\\' in u || Uri.parse(u).userInfo != null) return null
         return u.takeIf { Regex("(^|\\.)(youtube\\.com|youtu\\.be|facebook\\.com|fb\\.watch|instagram\\.com|tiktok\\.com|x\\.com|twitter\\.com)$").containsMatchIn(host) }
     }
     private fun info(u: String): Deferred<Video> = cache[u]?.takeUnless { it.isCancelled } ?: jobs.async {
@@ -257,19 +258,7 @@ class Main : ComponentActivity() {
         play?.let { u -> Player(u) { play = null } }
     }
 
-    @Composable fun Policy() {
-        Text(tr("سياسة الخصوصية", "سیاسەتی تایبەتێتی", "Privacy Policy"), style = MaterialTheme.typography.titleLarge)
-        Text(tr("تاريخ السريان: 27 كانون الأول 2026", "بەرواری کارپێکردن: 2026/12/27", "Effective: 27 December 2026"))
-        listOf(
-            tr("البيانات التي نجمعها", "ئەو زانیاریانەی کۆیان دەکەینەوە", "Data we collect") to tr("لا يجمع المطور أي بيانات شخصية. لا حسابات ولا إعلانات ولا أدوات تحليل أو تتبع.", "گەشەپێدەر هیچ زانیارییەکی کەسی کۆناکاتەوە. هەژمار و ڕیکلام و شوێنکەوتن نییە.", "The developer collects no personal data. No accounts, ads, analytics or tracking."),
-            tr("البيانات على جهازك", "زانیاری سەر ئامێرەکەت", "Data on your device") to tr("الروابط وسجل التحميل واللغة والإعدادات تُحفظ محلياً. يمكنك مسح السجل من الإعدادات، وحذف التطبيق يمسحها.", "بەستەر و مێژوو و ڕێکخستنەکان تەنها لەسەر ئامێرەکەتن و دەتوانیت بیانسڕیتەوە.", "Links, history, language and settings are stored locally. Clear history in Settings; uninstalling removes them."),
-            tr("خدمات الطرف الثالث", "خزمەتگوزاری لایەنی سێیەم", "Third parties") to tr("عند المعاينة أو التحميل يتصل جهازك مباشرة بالمنصة المختارة، التي قد تستلم عنوان IP وفق سياستها. ويتصل بخادم تحديث أداة التحميل.", "کاتی دابەزاندن ئامێرەکەت ڕاستەوخۆ پەیوەندی بە سەکۆکەوە دەکات، کە لەوانەیە ناونیشانی IP وەربگرێت. هەروەها بە ڕاژەی نوێکردنەوە.", "Previewing or downloading connects your device directly to that platform, which may receive your IP address under its own policy. The app also contacts the download engine’s update server."),
-            tr("الأذونات", "مۆڵەتەکان", "Permissions") to tr("الإنترنت وحالة الشبكة للتحميل، والإشعارات لعرض التقدم، والخدمة الأمامية لإكمال التحميل. تُحفظ الملفات في Download/Dovnix.", "ئینتەرنێت و باری تۆڕ و ئاگادارکردنەوە و کارکردن لە پاشبنەما. فایلەکان لە Download/Dovnix.", "Internet and network state to download, notifications for progress, a foreground service to finish downloads. Files are saved in Download/Dovnix."),
-            tr("الأطفال", "منداڵان", "Children") to tr("التطبيق غير موجه للأطفال دون 13 عاماً.", "ئەپەکە بۆ منداڵانی خوار ١٣ ساڵ نییە.", "The app is not directed to children under 13."),
-            tr("حقوق المحتوى", "مافی ناوەڕۆک", "Content rights") to tr("حمّل فقط ما تملكه أو لديك إذن به، والتزم بشروط المنصات.", "تەنها ئەوە دابەزێنە کە مۆڵەتت هەیە.", "Only download content you own or have permission to save, and follow platform terms."),
-            tr("التغييرات", "گۆڕانکاری", "Changes") to tr("أي تحديث لهذه السياسة يظهر في هذه الصفحة بتاريخ جديد.", "هەر نوێکردنەوەیەک لێرە دەردەکەوێت.", "Updates appear on this page with a new date.")
-        ).forEach { (h, body) -> Box2 { Text(h, fontWeight = FontWeight.Bold, color = Cyan); Text(body) } }
-    }
+    @Composable fun Policy() = PrivacyPolicy(lang)
 
     @Composable fun Dock(tabs: List<Pair<ImageVector, String>>, selected: Int, pick: (Int) -> Unit) {
         Row(Modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth().shadow(20.dp, CircleShape, spotColor = Blue)
