@@ -57,7 +57,8 @@ class Main : ComponentActivity() {
         super.onCreate(b)
         Store.load(this)
         jobs.launch { try { Engine.init(applicationContext) } catch (_: Exception) {} }
-        lang = prefs.getString("lang", "") ?: ""
+        lang = when (resources.configuration.locales[0].language) { "ar" -> "ar"; "ku", "ckb" -> "ku"; else -> "en" }
+        prefs.edit().putString("lang", lang).apply()
         take(intent)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
         setContent { App() }
@@ -96,18 +97,8 @@ class Main : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(Navy)) {
                     Waves()
                     CompositionLocalProvider(LocalContentColor provides Color.White) {
-                        Crossfade(if (splash) 0 else if (lang == "") 1 else 2, animationSpec = tween(600), label = "") {
-                            when (it) {
-                                0 -> Splash()
-                                1 -> Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                                    Brand(200)
-                                    Spacer(Modifier.height(32.dp))
-                                    listOf("ar" to "العربية", "ku" to "کوردی", "en" to "English").forEach { (k, n) ->
-                                        Glow(n, null) { prefs.edit().putString("lang", k).apply(); lang = k }
-                                    }
-                                }
-                                else -> Screens()
-                            }
+                        Crossfade(if (splash) 0 else 1, animationSpec = tween(600), label = "") {
+                            if (it == 0) Splash() else Screens()
                         }
                     }
                 }
@@ -132,9 +123,7 @@ class Main : ComponentActivity() {
         val move = rememberInfiniteTransition(label = "")
         val y by move.animateFloat(-7f, 7f, infiniteRepeatable(tween(1600), RepeatMode.Reverse), label = "")
         Image(painterResource(R.drawable.logo), "Dovnix", Modifier.size(logo.dp).offset(y = y.dp))
-        Text(buildAnnotatedString { append("DOVNI"); withStyle(SpanStyle(Purple)) { append("X") } }, maxLines = 1, softWrap = false,
-            style = MaterialTheme.typography.displayMedium.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
-            fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic)
+        Wordmark("DOVNI", "X")
         Text("حمّل بلا حدود", color = Color(0xFF9AA3D0))
     }
 
@@ -185,7 +174,7 @@ class Main : ComponentActivity() {
                 busy = false
             }
         }
-        LaunchedEffect(link) { supported(link)?.let { delay(400); info(it) } }
+        LaunchedEffect(link) { if (prefs.getBoolean("auto", true)) supported(link)?.let { delay(400); info(it) } }
 
         val tabs = listOf(
             Icons.Rounded.Home to tr("الرئيسية", "سەرەکی", "Home"),
@@ -234,6 +223,7 @@ class Main : ComponentActivity() {
                         }
                     }
                     Box2(click = { policy = true }) { Text("🔒 " + tr("سياسة الخصوصية", "سیاسەتی تایبەتێتی", "Privacy Policy")) }
+                    MoreSettings(lang, prefs)
                     Text("Dovnix 1.4")
                 }
             }
@@ -275,9 +265,20 @@ class Main : ComponentActivity() {
         }
     }
 
+    @Composable fun Wordmark(first: String, last: String) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(Modifier.padding(horizontal = 8.dp)) {
+                listOf(first to Color.White, last to Purple).forEach { (t, c) ->
+                    Text(t, color = c, maxLines = 1, softWrap = false, style = MaterialTheme.typography.displayMedium,
+                        fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic)
+                }
+            }
+        }
+    }
+
     @Composable fun Title(t: String) {
-        Text(t, maxLines = 1, softWrap = false, style = MaterialTheme.typography.displayMedium.copy(brush = Brush.horizontalGradient(listOf(Color.White, Purple, Cyan))),
-            fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic)
+        if (t == "Dovnix") Wordmark("Dovni", "x")
+        else Text(t, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
     }
 
     @Composable fun Full(title: String, close: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
@@ -310,7 +311,11 @@ class Main : ComponentActivity() {
         Triple("instagram", "انستغرام", Color(0xFFF062A6)), Triple("tiktok", "تيك توك", Color(0xFF2FF3E0)), Triple("x", "تويتر X", Color.White))
 
     @Composable fun Chip(p: Triple<String, String, Color>, mod: Modifier) {
-        val name = if (lang == "en") p.first.replaceFirstChar { it.uppercase() } else p.second
+        val name = when (lang) {
+            "en" -> p.first.replaceFirstChar { it.uppercase() }
+            "ku" -> mapOf("youtube" to "یوتیوب", "facebook" to "فەیسبووک", "instagram" to "ئینستاگرام", "tiktok" to "تیکتۆک", "x" to "تویتەر X")[p.first] ?: p.second
+            else -> p.second
+        }
         val logos = remember { assets.list("logos").orEmpty() }
         Column(mod.clip(RoundedCornerShape(16.dp)).background(Panel).border(1.dp, p.third.copy(.5f), RoundedCornerShape(16.dp)).padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -358,7 +363,8 @@ class Main : ComponentActivity() {
 
     @Composable fun Quality(v: Video, audio: Boolean, start: (Int) -> Unit) {
         val list = v.qualities.ifEmpty { listOf(1080) }
-        var q by remember { mutableIntStateOf(list.first()) }
+        val preferred = prefs.getInt("dq", 0)
+        var q by remember { mutableIntStateOf(list.firstOrNull { preferred == 0 || it <= preferred } ?: list.last()) }
         Box(Modifier.clip(RoundedCornerShape(20.dp)), Alignment.Center) {
             AsyncImage(v.img, null, Modifier.fillMaxWidth().height(200.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
             Icon(Icons.Rounded.PlayCircle, null, Modifier.size(64.dp))
