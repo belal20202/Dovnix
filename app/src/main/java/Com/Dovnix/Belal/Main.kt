@@ -75,7 +75,7 @@ class Main : ComponentActivity() {
         Engine.init(applicationContext)
         val v = YoutubeDL.getInstance().getInfo(YoutubeDLRequest(u).apply { addOption("--no-playlist") })
         val all = v.formats.orEmpty().filter { it.vcodec != "none" && it.height > 0 }
-        val best = all.filter { it.vcodec?.startsWith("avc") != false }.ifEmpty { all }
+        val best = all.filter { it.vcodec?.let { c -> c.startsWith("avc") || c.startsWith("h264") } != false }.ifEmpty { all }
         val list = best.map { if (it.width > 0) minOf(it.width, it.height) else it.height }.distinct().sortedDescending()
         Video(u, v.title ?: "", v.thumbnail ?: "", list, v.duration)
     }.also { cache[u] = it }
@@ -179,7 +179,11 @@ class Main : ComponentActivity() {
             Icons.Rounded.Home to tr("الرئيسية", "سەرەکی", "Home"),
             Icons.Rounded.Download to tr("تحميلاتي", "دابەزاندنەکانم", "Downloads"),
             Icons.Rounded.Settings to tr("الإعدادات", "ڕێکخستن", "Settings"))
-        Scaffold(containerColor = Color.Transparent, contentColor = Color.White, bottomBar = { Dock(tabs, pager.currentPage) { go(it) } }) { pad ->
+        LaunchedEffect(pager.currentPage, json) { if (pager.currentPage == 1) Store.seen() }
+        Scaffold(containerColor = Color.Transparent, contentColor = Color.White, bottomBar = {
+            val all = JSONArray(json)
+            Dock(tabs, pager.currentPage, (0 until all.length()).count { all.getJSONObject(it).optBoolean("new") }) { go(it) }
+        }) { pad ->
             HorizontalPager(pager, Modifier.fillMaxSize().padding(pad)) { page ->
                 Column(Modifier.fillMaxSize().then(if (page == 0) Modifier else Modifier.verticalScroll(rememberScrollState()))
                     .padding(horizontal = 16.dp, vertical = if (page == 0) 6.dp else 16.dp),
@@ -250,7 +254,7 @@ class Main : ComponentActivity() {
 
     @Composable fun Policy() = PrivacyPolicy(lang)
 
-    @Composable fun Dock(tabs: List<Pair<ImageVector, String>>, selected: Int, pick: (Int) -> Unit) {
+    @Composable fun Dock(tabs: List<Pair<ImageVector, String>>, selected: Int, fresh: Int, pick: (Int) -> Unit) {
         Row(Modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth().shadow(20.dp, CircleShape, spotColor = Blue)
             .clip(CircleShape).background(Panel).padding(6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             tabs.forEachIndexed { i, (icon, name) ->
@@ -258,7 +262,9 @@ class Main : ComponentActivity() {
                 val w by animateFloatAsState(if (on) 2.2f else 1f, spring(dampingRatio = .6f), label = "")
                 Row(Modifier.weight(w).clip(CircleShape).background(if (on) Grad else SolidColor(Color.Transparent))
                     .clickable { pick(i) }.padding(vertical = 13.dp), Arrangement.Center, Alignment.CenterVertically) {
-                    Icon(icon, name)
+                    BadgedBox({ if (i == 1 && fresh > 0) Badge(containerColor = Color(0xFFFF3B30), contentColor = Color.White) { Text("$fresh") } }) {
+                        Icon(icon, name)
+                    }
                     if (on) { Spacer(Modifier.width(6.dp)); Text(name, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
                 }
             }
@@ -360,6 +366,10 @@ class Main : ComponentActivity() {
         LaunchedEffect(Unit) { enter.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
         LaunchedEffect(Unit) { load.animateTo(1f, tween(8600, easing = LinearEasing)) }
         val lalezar = remember { font("lalezar.ttf") }
+        // موجة ألوان التطبيق تتحرك باستمرار
+        val shift by move.animateFloat(0f, 600f, infiniteRepeatable(tween(2500, easing = LinearEasing)), label = "")
+        val waveColors = Brush.linearGradient(listOf(Cyan, Color(0xFF5B8CFF), Purple, Color(0xFFFF7AD9), Cyan),
+            Offset(shift, 0f), Offset(shift + 600f, 0f), TileMode.Repeated)
         Column(Modifier.fillMaxSize().padding(24.dp).alpha(enter.value), Arrangement.Center, Alignment.CenterHorizontally) {
             Box(Modifier.size(290.dp), Alignment.Center) {
                 Canvas(Modifier.fillMaxSize()) {
@@ -383,7 +393,7 @@ class Main : ComponentActivity() {
             Spacer(Modifier.height(36.dp))
             Text("بكل فخر صُنع في العراق", textAlign = TextAlign.Center, style = TextStyle(fontFamily = FontFamily.Default,
                 fontSize = 23.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold,
-                brush = Brush.horizontalGradient(listOf(Color(0xFFFFD36B), Color.White, Cyan))))
+                brush = waveColors))
         }
     }
 
@@ -393,7 +403,7 @@ class Main : ComponentActivity() {
     private fun mb(n: Long) = if (n > 0) String.format(java.util.Locale.US, "%.1f MB", n / 1048576.0) else ""
 
     @Composable fun Quality(v: Video, audio: Boolean, start: (Int) -> Unit) {
-        val list = v.qualities.ifEmpty { listOf(1080) }
+        val list = v.qualities.ifEmpty { listOf(0) }
         var q by remember { mutableIntStateOf(list.first()) }
         var kind by remember { mutableIntStateOf(0) }
         Box(Modifier.clip(RoundedCornerShape(20.dp)), Alignment.Center) {
@@ -412,7 +422,7 @@ class Main : ComponentActivity() {
             val label = when { h >= 2160 -> "4K"; h >= 1440 -> "HD"; h >= 1080 -> "Full HD"; h >= 720 -> "HD"; h >= 480 -> "SD"; else -> "" }
             Row(Modifier.fillMaxWidth().clip(CircleShape).background(if (q == h) Purple.copy(.25f) else Panel).clickable { q = h }.padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("${h}p  $label", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                Text(if (h > 0) "${h}p  $label" else tr("أفضل جودة متوفرة", "باشترین کوالێتی", "Best available"), Modifier.weight(1f), fontWeight = FontWeight.Bold)
                 RadioButton(q == h, { q = h }, colors = RadioButtonDefaults.colors(selectedColor = Purple))
             }
         }
