@@ -33,6 +33,10 @@ object Store {
         return id
     }
     @Synchronized fun set(id: String, k: String, v: Any) { get(id)?.put(k, v) }
+    @Synchronized fun seen() {
+        val fresh = all().filter { it.optBoolean("new") }
+        if (fresh.isNotEmpty()) { fresh.forEach { it.put("new", false) }; save() }
+    }
     @Synchronized fun remove(id: String) = keep { it.getString("id") != id }
     @Synchronized fun clear() = keep { it.getString("state") in listOf("run", "wait", "pause") }
     private fun keep(f: (JSONObject) -> Boolean) { items = JSONArray(all().filter(f)); save() }
@@ -108,6 +112,8 @@ class Dl : Service() {
         super.onCreate()
         Store.load(this)
         nm.createNotificationChannel(NotificationChannel("d", "Dovnix", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel("ok", "Dovnix ✓", NotificationManager.IMPORTANCE_DEFAULT)
+            .apply { setSound(null, null); setShowBadge(true) })
     }
     override fun onStartCommand(i: Intent?, f: Int, s: Int): Int {
         startForeground(1, base("Dovnix").setOngoing(true).build())
@@ -144,6 +150,8 @@ class Dl : Service() {
             Store.set(id, "state", "run")
             val r = YoutubeDLRequest(o.getString("url"))
             r.addOption("--no-playlist")
+            r.addOption("--concurrent-fragments", "4")
+            r.addOption("--no-mtime")
             r.addOption("-o", "${dir.path}/%(title).60B.%(ext)s")
             if (o.getBoolean("audio")) {
                 val m4a = o.getInt("q") == 1
@@ -152,16 +160,33 @@ class Dl : Service() {
                 if (!m4a) r.addOption("--audio-quality", "192K")
             }
             else {
-                r.addOption("-f", "bv*[vcodec^=avc]+ba[ext=m4a]/b[vcodec^=avc]/b[format_id=hd]/b[format_id=sd]/bv*+ba/b")
-                r.addOption("-S", "res:${o.getInt("q")},vcodec:h264,acodec:aac")
+                r.addOption("-f", "bv*[vcodec~='^(avc|h264)']+ba[ext=m4a]/b[vcodec~='^(avc|h264)']/b[format_id=hd]/b[format_id=sd]/bv*+ba/b")
+                val res = o.getInt("q")
+                r.addOption("-S", (if (res > 0) "res:$res," else "") + "vcodec:h264,acodec:aac")
                 r.addOption("--merge-output-format", "mp4")
                 r.addOption("--remux-video", "mp4")
             }
             var last = 0L
-            fun runEngine() = YoutubeDL.getInstance().execute(r, id) { p, _, _ ->
-                if (p >= 0 && System.currentTimeMillis() - last > 800) {
+            var parts = 1
+            var part = -1
+            var shown = o.getInt("pct")
+            val percent = Regex("""\[download]\s+([\d.]+)%""")
+            fun runEngine() = YoutubeDL.getInstance().execute(r, id) { _, _, line ->
+                if ("format(s):" in line) parts = if ('+' in line.substringAfter("format(s):")) 2 else 1
+                if ("[download] Destination:" in line || "has already been downloaded" in line) part++
+                val p = percent.find(line)?.groupValues?.get(1)?.toFloatOrNull()
+                val total = when {
+                    "[Merger]" in line || "[ExtractAudio]" in line || "[VideoRemuxer]" in line -> 99f
+                    p == null -> -1f
+                    parts == 1 -> p * .98f
+                    part <= 0 -> p * .85f
+                    else -> 85f + p * .13f
+                }.toInt()
+                // العداد لا يرجع إلى الخلف
+                if (total > shown && (System.currentTimeMillis() - last > 500 || total == 99)) {
+                    shown = total
                     last = System.currentTimeMillis()
-                    Store.set(id, "pct", p.toInt()); note(id)
+                    Store.set(id, "pct", total); note(id)
                 }
             }
             try { runEngine() } catch (e: Exception) {
@@ -171,7 +196,7 @@ class Dl : Service() {
             if (o.getString("state") != "run") return
             dir.listFiles()?.forEach { Store.set(id, "uri", publish(it).toString()); Store.set(id, "name", it.name); Store.set(id, "size", it.length()) }
             dir.deleteRecursively()
-            Store.set(id, "pct", 100); Store.set(id, "state", "done")
+            Store.set(id, "pct", 100); Store.set(id, "state", "done"); Store.set(id, "new", true)
             if (prefs.getBoolean("sound", true)) Chime.play(this)
         } catch (e: Exception) {
             if (o.getString("state") !in listOf("run", "wait")) return
@@ -206,12 +231,20 @@ class Dl : Service() {
             "ku" -> listOf("وەستان", "بەردەوامبوون", "هەڵوەشاندنەوە")
             else -> listOf("إيقاف", "استئناف", "إلغاء")
         }
+        if (st == "done") {
+            nm.cancel(id.hashCode())
+            val title = when (prefs.getString("lang", "ar")) { "en" -> "Download complete"; "ku" -> "دابەزاندن تەواو بوو"; else -> "اكتمل التحميل" }
+            val open = PendingIntent.getActivity(this, 0, Intent(this, Main::class.java), PendingIntent.FLAG_IMMUTABLE)
+            nm.notify(id.hashCode() + 1, Notification.Builder(this, "ok").setSmallIcon(R.drawable.ic_done)
+                .setColor(0xFF22C55E.toInt()).setContentTitle("✓ $title").setContentText(o.getString("name"))
+                .setContentIntent(open).setAutoCancel(true).setBadgeIconType(Notification.BADGE_ICON_SMALL).build())
+            return
+        }
         val pct = o.getInt("pct")
-        val b = base("Dovnix $pct%")
+        val b = base("Dovnix $pct%").setContentText(o.getString("name"))
         if (st == "run") b.setProgress(100, pct, false).setOngoing(true).addAction(action(t[0], "pause", id))
         if (st == "pause" || st == "error") b.addAction(action(t[1], "resume", id))
-        if (st != "done") b.addAction(action(t[2], "cancel", id))
-        else b.setContentTitle("✓ " + o.getString("name"))
+        b.addAction(action(t[2], "cancel", id))
         nm.notify(id.hashCode(), b.build())
     }
 }
