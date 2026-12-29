@@ -90,7 +90,7 @@ class Main : ComponentActivity() {
         val t = Typography()
         fun TextStyle.f() = copy(fontFamily = font)
         val type = Typography(titleLarge = t.titleLarge.f(), titleMedium = t.titleMedium.f(), bodyLarge = t.bodyLarge.f(),
-            bodyMedium = t.bodyMedium.f(), bodySmall = t.bodySmall.f(), labelLarge = t.labelLarge.f(), labelSmall = t.labelSmall.f(), displayMedium = t.displayMedium.f())
+            bodyMedium = t.bodyMedium.f(), bodySmall = t.bodySmall.f(), headlineSmall = t.headlineSmall.f(), labelLarge = t.labelLarge.f(), labelSmall = t.labelSmall.f(), displayMedium = t.displayMedium.f())
         MaterialTheme(darkColorScheme(primary = Color(0xFF7C8CFF), background = Navy, surface = Panel), typography = type) {
             CompositionLocalProvider(LocalLayoutDirection provides if (lang == "en") LayoutDirection.Ltr else LayoutDirection.Rtl) {
                 Box(Modifier.fillMaxSize().background(Navy)) {
@@ -221,9 +221,9 @@ class Main : ComponentActivity() {
                             Switch(wifi, { wifi = it; prefs.edit().putBoolean("wifi", it).apply() })
                         }
                     }
-                    Box2(click = { policy = true }) { Text("🔒 " + tr("سياسة الخصوصية", "سیاسەتی تایبەتێتی", "Privacy Policy")) }
                     MoreSettings(lang, prefs)
                     Text("Dovnix 1.4")
+                    Box2(click = { policy = true }) { Text("🔒 " + tr("سياسة الخصوصية", "سیاسەتی تایبەتێتی", "Privacy Policy")) }
                 }
             }
                 }
@@ -277,7 +277,8 @@ class Main : ComponentActivity() {
 
     @Composable fun Title(t: String) {
         if (t == "Dovnix") Wordmark("Dovni", "x")
-        else Text(t, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+        else Text(t, style = MaterialTheme.typography.headlineSmall.copy(brush = Brush.horizontalGradient(listOf(Cyan, Color.White, Purple)),
+            shadow = Shadow(Blue.copy(.7f), blurRadius = 18f)), fontWeight = FontWeight.Black)
     }
 
     @Composable fun Full(title: String, close: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
@@ -348,13 +349,52 @@ class Main : ComponentActivity() {
             Row(Modifier.fillMaxWidth().offset(y = (-y).dp), Arrangement.SpaceBetween) { platforms.drop(3).forEach { Chip(it, Modifier) } }
             Image(painterResource(R.drawable.logo), null, Modifier.size(210.dp).scale(enter.value).offset(y = y.dp))
             Title("Dovnix")
-            Text("تحميل سريع .. بدون حدود", fontWeight = FontWeight.Bold)
-            CircularProgressIndicator(color = Purple, trackColor = Blue)
-            Text("جاري التحميل ...")
-            val ruqaa = remember { if (assets.list("")?.contains("ruqaa.ttf") == true) FontFamily(Font("ruqaa.ttf", assets)) else FontFamily.Serif }
-            Text("صُنع بكل حب في أرض الرافدين", textAlign = TextAlign.Center, style = TextStyle(fontFamily = ruqaa, fontSize = 24.sp,
-                brush = Brush.horizontalGradient(listOf(Color(0xFFFFC845), Color(0xFFFF7AD9), Purple, Cyan))))
-            Bars()
+            val lalezar = remember { font("lalezar.ttf") }
+            val ruqaa = remember { font("ruqaa.ttf") }
+            Text("تحميل سريع .. بدون حدود", style = TextStyle(fontFamily = lalezar, fontSize = 27.sp,
+                brush = Brush.horizontalGradient(listOf(Cyan, Color.White, Purple))))
+            Portal()
+            Text("بكل فخر صُنع في العراق", textAlign = TextAlign.Center, style = TextStyle(fontFamily = ruqaa, fontSize = 30.sp,
+                brush = Brush.horizontalGradient(listOf(Color(0xFFFFC845), Color(0xFFFF7AD9), Purple, Cyan)),
+                shadow = Shadow(Purple.copy(.8f), blurRadius = 24f)))
+        }
+    }
+
+    private fun font(name: String) =
+        if (assets.list("")?.contains(name) == true) FontFamily(Font(name, assets)) else FontFamily.Default
+
+    // بوابة تحميل: شهب ملونة تنزل داخل حلقات ضوئية مع شريط يمتلئ
+    @Composable fun Portal() {
+        val t by rememberInfiniteTransition(label = "").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "")
+        val load = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { load.animateTo(1f, tween(3200, easing = FastOutSlowInEasing)) }
+        val colors = listOf(Cyan, Purple, Blue, Color(0xFFFFC845), Color(0xFFFF7AD9))
+        Canvas(Modifier.fillMaxWidth().height(130.dp)) {
+            val w = size.width; val h = size.height
+            val floor = h * .72f
+            for (i in 0 until 15) {
+                val p = (t + i * .137f) % 1f
+                val from = w * (.08f + .84f * ((i * 7) % 15) / 14f)
+                val x = from + (w / 2 - from) * p * p
+                val y = floor * p * p
+                val c = colors[i % colors.size]
+                drawLine(Brush.verticalGradient(listOf(Color.Transparent, c), y - h * .22f, y + 1f),
+                    Offset(x, y - h * .22f), Offset(x, y), 3.dp.toPx(), StrokeCap.Round)
+                drawCircle(c, 3.dp.toPx(), Offset(x, y))
+            }
+            for (k in 0 until 3) {
+                val p = (t + k / 3f) % 1f
+                val rw = w * (.15f + .6f * p)
+                drawOval(colors[k].copy(alpha = 1f - p), Offset((w - rw) / 2, floor - rw * .09f),
+                    androidx.compose.ui.geometry.Size(rw, rw * .18f), style = Stroke(2.5.dp.toPx()))
+            }
+            drawCircle(Brush.radialGradient(listOf(Color.White, Blue.copy(.6f), Color.Transparent), Offset(w / 2, floor), h * .2f),
+                h * .2f, Offset(w / 2, floor))
+            val left = w * .2f
+            val y = h - 5.dp.toPx()
+            drawLine(Color.White.copy(.12f), Offset(left, y), Offset(w - left, y), 6.dp.toPx(), StrokeCap.Round)
+            drawLine(Brush.horizontalGradient(listOf(Cyan, Blue, Purple), left, w - left),
+                Offset(left, y), Offset(left + w * .6f * load.value, y), 6.dp.toPx(), StrokeCap.Round)
         }
     }
 
