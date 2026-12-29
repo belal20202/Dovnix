@@ -228,7 +228,16 @@ class Main : ComponentActivity() {
                     }
                     MoreSettings(lang, prefs)
                     Box2(click = { policy = true }) { Text("🔒 " + tr("سياسة الخصوصية", "سیاسەتی تایبەتێتی", "Privacy Policy")) }
-                    Text("الإصدار 1.4".takeIf { lang == "ar" } ?: "Dovnix 1.4", style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.padding(top = 8.dp).shadow(14.dp, CircleShape, spotColor = Purple).clip(CircleShape).background(Panel)
+                        .border(1.5.dp, glow(), CircleShape).padding(start = 8.dp, end = 18.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Image(painterResource(R.drawable.logo), null, Modifier.size(34.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Dovnix", fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic)
+                        Spacer(Modifier.width(10.dp))
+                        Text(tr("الإصدار 1.4", "وەشانی 1.4", "Version 1.4"), Modifier.clip(CircleShape).background(Grad)
+                            .padding(horizontal = 12.dp, vertical = 3.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
                 }
