@@ -39,7 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import org.json.*
 
-class Video(val url: String, val title: String, val img: String, val qualities: List<Int>, val sizes: Map<Int, Long> = emptyMap(), val sec: Int = 0)
+class Video(val url: String, val title: String, val img: String, val qualities: List<Int>, val sec: Int = 0)
 val Navy = Color(0xFF050A1F)
 val Panel = Color(0xFF131A38)
 val Blue = Color(0xFF1677FF)
@@ -76,9 +76,8 @@ class Main : ComponentActivity() {
         val v = YoutubeDL.getInstance().getInfo(YoutubeDLRequest(u).apply { addOption("--no-playlist") })
         val all = v.formats.orEmpty().filter { it.vcodec != "none" && it.height > 0 }
         val best = all.filter { it.vcodec?.startsWith("avc") != false }.ifEmpty { all }
-        val sizes = best.groupBy { if (it.width > 0) minOf(it.width, it.height) else it.height }
-            .mapValues { e -> e.value.maxOf { maxOf(it.fileSize, it.fileSizeApproximate) } }
-        Video(u, v.title ?: "", v.thumbnail ?: "", sizes.keys.sortedDescending(), sizes, v.duration)
+        val list = best.map { if (it.width > 0) minOf(it.width, it.height) else it.height }.distinct().sortedDescending()
+        Video(u, v.title ?: "", v.thumbnail ?: "", list, v.duration)
     }.also { cache[u] = it }
 
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); take(i) }
@@ -363,24 +362,29 @@ class Main : ComponentActivity() {
 
     @Composable fun Quality(v: Video, audio: Boolean, start: (Int) -> Unit) {
         val list = v.qualities.ifEmpty { listOf(1080) }
-        val preferred = prefs.getInt("dq", 0)
-        var q by remember { mutableIntStateOf(list.firstOrNull { preferred == 0 || it <= preferred } ?: list.last()) }
+        var q by remember { mutableIntStateOf(list.first()) }
+        var kind by remember { mutableIntStateOf(0) }
         Box(Modifier.clip(RoundedCornerShape(20.dp)), Alignment.Center) {
             AsyncImage(v.img, null, Modifier.fillMaxWidth().height(200.dp), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
             Icon(Icons.Rounded.PlayCircle, null, Modifier.size(64.dp))
             Text("%d:%02d".format(v.sec / 60, v.sec % 60), Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color.Black.copy(.7f)).padding(4.dp))
         }
         Text(v.title, Modifier.fillMaxWidth(), maxLines = 2, fontWeight = FontWeight.Bold)
-        if (audio) Box2 { Text("🎵 MP3") } else list.forEach { h ->
+        if (audio) listOf("MP3", "M4A").forEachIndexed { i, name ->
+            Row(Modifier.fillMaxWidth().clip(CircleShape).background(if (kind == i) Purple.copy(.25f) else Panel).clickable { kind = i }.padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("🎵 $name", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                RadioButton(kind == i, { kind = i }, colors = RadioButtonDefaults.colors(selectedColor = Purple))
+            }
+        } else list.forEach { h ->
             val label = when { h >= 2160 -> "4K"; h >= 1440 -> "HD"; h >= 1080 -> "Full HD"; h >= 720 -> "HD"; h >= 480 -> "SD"; else -> "" }
             Row(Modifier.fillMaxWidth().clip(CircleShape).background(if (q == h) Purple.copy(.25f) else Panel).clickable { q = h }.padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("${h}p  $label", Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                Text(mb(v.sizes[h] ?: 0L), style = MaterialTheme.typography.bodySmall)
                 RadioButton(q == h, { q = h }, colors = RadioButtonDefaults.colors(selectedColor = Purple))
             }
         }
-        Glow(tr("بدء التحميل", "دەست پێ بکە", "Start download"), Icons.Rounded.Download) { start(if (audio) 0 else q) }
+        Glow(tr("بدء التحميل", "دەست پێ بکە", "Start download"), Icons.Rounded.Download) { start(if (audio) kind else q) }
     }
 
     private fun status(s: String) = when (s) {
