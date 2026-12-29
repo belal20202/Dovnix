@@ -1,7 +1,7 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android'; id 'org.jetbrains.kotlin.plugin.compose' }
 
 // نحذف الملفين القديمين فقط، ويبقى Main.kt و Dl.kt
-delete file('src/main/java/Com/Sahab'), file('src/main/assets/index.html')
+delete file('src/main/java/Com/Sahab'), file('src/main/java/Com/Dovnix/Belal/CrashApp.kt'), file('src/main/assets/index.html')
 
 delete file('src/main/res/drawable/logo.xml')
 
@@ -10,6 +10,12 @@ if (!ruqaa.exists()) try {
  ruqaa.parentFile.mkdirs()
  ruqaa.bytes = new URL('https://raw.githubusercontent.com/google/fonts/main/ofl/arefruqaa/ArefRuqaa-Bold.ttf').bytes
 } catch (e) { println "Ruqaa skipped: $e" }
+
+def lalezar = file('src/main/assets/lalezar.ttf')
+if (!lalezar.exists()) try {
+ lalezar.parentFile.mkdirs()
+ lalezar.bytes = new URL('https://raw.githubusercontent.com/google/fonts/main/ofl/lalezar/Lalezar-Regular.ttf').bytes
+} catch (e) { println "Lalezar skipped: $e" }
 
 def font = file('src/main/assets/font.ttf')
 if (!font.exists()) try {
@@ -20,7 +26,7 @@ if (!font.exists()) try {
 android {
  namespace 'Com.Dovnix.Belal'; compileSdk 35
  defaultConfig {
-  applicationId 'Com.Dovnix.Belal'; minSdk 29; targetSdk 35; versionCode 4; versionName '1.4'
+  applicationId 'Com.Dovnix.Belal'; minSdk 29; targetSdk 35; versionCode 5; versionName '1.4'
   ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
  }
  buildFeatures { compose true }
