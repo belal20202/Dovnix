@@ -85,7 +85,7 @@ class Main : ComponentActivity() {
 
     @Composable fun App() {
         var splash by remember { mutableStateOf(true) }
-        LaunchedEffect(Unit) { delay(3600); splash = false }
+        LaunchedEffect(Unit) { delay(9000); splash = false }
         val font = remember { if (assets.list("")?.contains("font.ttf") == true) FontFamily(Font("font.ttf", assets)) else FontFamily.Default }
         val t = Typography()
         fun TextStyle.f() = copy(fontFamily = font)
@@ -181,14 +181,15 @@ class Main : ComponentActivity() {
             Icons.Rounded.Settings to tr("الإعدادات", "ڕێکخستن", "Settings"))
         Scaffold(containerColor = Color.Transparent, contentColor = Color.White, bottomBar = { Dock(tabs, pager.currentPage) { go(it) } }) { pad ->
             HorizontalPager(pager, Modifier.fillMaxSize().padding(pad)) { page ->
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                    Arrangement.spacedBy(14.dp), Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxSize().then(if (page == 0) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                    .padding(horizontal = 16.dp, vertical = if (page == 0) 6.dp else 16.dp),
+                    Arrangement.spacedBy(if (page == 0) 7.dp else 14.dp), Alignment.CenterHorizontally) {
             when (page) {
                 0 -> {
                     Title("Dovnix")
                     Text(tr("لتحميل الفيديوهات\nوالصوتيات من مختلف المنصات", "بۆ دابەزاندنی ڤیدیۆ و دەنگ\nلە سەکۆکانەوە", "Download videos and audio\nfrom your platforms"), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Hero()
-                    TextField(link, { link = it }, Modifier.fillMaxWidth().border(1.dp, Purple.copy(.6f), RoundedCornerShape(22.dp)), singleLine = true, shape = RoundedCornerShape(22.dp),
+                    Hero(Modifier.weight(1f))
+                    TextField(link, { link = it }, Modifier.fillMaxWidth().border(2.dp, glow(), RoundedCornerShape(22.dp)), singleLine = true, shape = RoundedCornerShape(22.dp),
                         placeholder = { Text(tr("أدخل رابط الفيديو هنا ...", "بەستەر لێرە دابنێ ...", "Paste link here ...")) },
                         leadingIcon = { Icon(Icons.Rounded.Link, null) },
                         colors = TextFieldDefaults.colors(focusedContainerColor = Panel, unfocusedContainerColor = Panel, focusedTextColor = Color.White, unfocusedTextColor = Color.White,
@@ -203,8 +204,8 @@ class Main : ComponentActivity() {
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
                         listOf(Triple(false, tr("الفيديو", "ڤیدیۆ", "Video"), Blue), Triple(true, tr("الصوت فقط", "تەنها دەنگ", "Audio only"), Purple)).forEach { (a, n, c) ->
                             Column(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(c, c.copy(.55f))))
-                                .clickable { audioOnly = a; if (!busy) fetch() }.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(if (a) Icons.Rounded.MusicNote else Icons.Rounded.Videocam, null, Modifier.size(32.dp)); Text(n, fontWeight = FontWeight.Bold)
+                                .border(1.5.dp, glow(), RoundedCornerShape(22.dp)).clickable { audioOnly = a; if (!busy) fetch() }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(if (a) Icons.Rounded.MusicNote else Icons.Rounded.Videocam, null, Modifier.size(26.dp)); Text(n, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -222,8 +223,8 @@ class Main : ComponentActivity() {
                         }
                     }
                     MoreSettings(lang, prefs)
-                    Text("Dovnix 1.4")
                     Box2(click = { policy = true }) { Text("🔒 " + tr("سياسة الخصوصية", "سیاسەتی تایبەتێتی", "Privacy Policy")) }
+                    Text("الإصدار 1.4".takeIf { lang == "ar" } ?: "Dovnix 1.4", style = MaterialTheme.typography.bodySmall)
                 }
             }
                 }
@@ -317,7 +318,7 @@ class Main : ComponentActivity() {
             else -> p.second
         }
         val logos = remember { assets.list("logos").orEmpty() }
-        Column(mod.clip(RoundedCornerShape(16.dp)).background(Panel).border(1.dp, p.third.copy(.5f), RoundedCornerShape(16.dp)).padding(12.dp),
+        Column(mod.clip(RoundedCornerShape(16.dp)).background(Panel).border(1.dp, p.third.copy(.5f), RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             if ("${p.first}.png" in logos) AsyncImage("file:///android_asset/logos/${p.first}.png", null, Modifier.size(34.dp))
             Text(name, color = p.third, fontWeight = FontWeight.Black, maxLines = 1)
@@ -330,73 +331,64 @@ class Main : ComponentActivity() {
         }
     }
 
-    @Composable fun Hero() {
-        val y by rememberInfiniteTransition(label = "").animateFloat(-6f, 6f, infiniteRepeatable(tween(1500), RepeatMode.Reverse), label = "")
-        Box(Modifier.fillMaxWidth().height(170.dp).background(Brush.radialGradient(listOf(Purple.copy(.45f), Color.Transparent))), Alignment.Center) {
-            Icon(Icons.Rounded.Movie, null, Modifier.size(140.dp).offset(y = y.dp), Color(0xFFB9C4FF))
-            Icon(Icons.Rounded.Headphones, null, Modifier.align(Alignment.CenterEnd).size(72.dp).offset(y = (-y).dp), Purple)
-            Image(painterResource(R.drawable.logo), null, Modifier.align(Alignment.CenterStart).size(90.dp).offset(y = (-y).dp))
-            Icon(Icons.Rounded.DownloadForOffline, null, Modifier.align(Alignment.BottomCenter).offset(x = 60.dp).size(56.dp), Cyan)
+    // حدّ متوهج تتحرك ألوانه بهدوء
+    @Composable fun glow(): Brush {
+        val x by rememberInfiniteTransition(label = "").animateFloat(0f, 1400f,
+            infiniteRepeatable(tween(5000, easing = LinearEasing)), label = "")
+        return Brush.linearGradient(listOf(Cyan, Blue, Purple, Cyan), Offset(x, 0f), Offset(x + 700f, 250f), TileMode.Mirror)
+    }
+
+    @Composable fun Hero(modifier: Modifier) {
+        val move = rememberInfiniteTransition(label = "")
+        val y by move.animateFloat(-4f, 4f, infiniteRepeatable(tween(1800), RepeatMode.Reverse), label = "")
+        val halo by move.animateFloat(.25f, .5f, infiniteRepeatable(tween(2600), RepeatMode.Reverse), label = "")
+        BoxWithConstraints(modifier.fillMaxWidth(), Alignment.Center) {
+            val h = minOf(maxHeight, 190.dp)
+            Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Purple.copy(halo), Color.Transparent))))
+            Image(painterResource(R.drawable.logo), null, Modifier.size(h * .9f).offset(y = y.dp))
+            Icon(Icons.Rounded.Movie, null, Modifier.align(Alignment.CenterStart).size(h * .38f).offset(y = (-y).dp), Color(0xFFB9C4FF).copy(.7f))
+            Icon(Icons.Rounded.Headphones, null, Modifier.align(Alignment.CenterEnd).size(h * .38f).offset(y = y.dp), Cyan.copy(.7f))
         }
     }
 
     @Composable fun Splash() {
-        val y by rememberInfiniteTransition(label = "").animateFloat(-9f, 9f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "")
-        val enter = remember { Animatable(.2f) }
-        LaunchedEffect(Unit) { enter.animateTo(1f, spring(dampingRatio = .45f, stiffness = 110f)) }
-        Column(Modifier.fillMaxSize().padding(20.dp), Arrangement.SpaceEvenly, Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().offset(y = y.dp), Arrangement.SpaceEvenly) { platforms.take(3).forEach { Chip(it, Modifier) } }
-            Row(Modifier.fillMaxWidth().offset(y = (-y).dp), Arrangement.SpaceBetween) { platforms.drop(3).forEach { Chip(it, Modifier) } }
-            Image(painterResource(R.drawable.logo), null, Modifier.size(210.dp).scale(enter.value).offset(y = y.dp))
+        val move = rememberInfiniteTransition(label = "")
+        val angle by move.animateFloat(0f, 360f, infiniteRepeatable(tween(3200, easing = LinearEasing)), label = "")
+        val pulse by move.animateFloat(.94f, 1.06f, infiniteRepeatable(tween(1600, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "")
+        val enter = remember { Animatable(0f) }
+        val load = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { enter.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
+        LaunchedEffect(Unit) { load.animateTo(1f, tween(8600, easing = LinearEasing)) }
+        val lalezar = remember { font("lalezar.ttf") }
+        Column(Modifier.fillMaxSize().padding(24.dp).alpha(enter.value), Arrangement.Center, Alignment.CenterHorizontally) {
+            Box(Modifier.size(290.dp), Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(Brush.radialGradient(listOf(Blue.copy(.45f), Color.Transparent)), size.minDimension / 2 * pulse)
+                    listOf(Triple(Cyan, 8.dp.toPx(), angle), Triple(Purple, 24.dp.toPx(), -angle + 140f)).forEach { (c, inset, start) ->
+                        drawArc(Brush.sweepGradient(listOf(c.copy(0f), c, c.copy(0f))), start, 250f, false, Offset(inset, inset),
+                            androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+                            style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+                    }
+                }
+                Image(painterResource(R.drawable.logo), null, Modifier.size(190.dp).scale(pulse))
+            }
             Title("Dovnix")
-            val lalezar = remember { font("lalezar.ttf") }
-            val ruqaa = remember { font("ruqaa.ttf") }
-            Text("تحميل سريع .. بدون حدود", style = TextStyle(fontFamily = lalezar, fontSize = 27.sp,
+            Text("تحميل سريع .. بدون حدود", style = TextStyle(fontFamily = lalezar, fontSize = 26.sp,
                 brush = Brush.horizontalGradient(listOf(Cyan, Color.White, Purple))))
-            Portal()
-            Text("بكل فخر صُنع في العراق", textAlign = TextAlign.Center, style = TextStyle(fontFamily = ruqaa, fontSize = 30.sp,
-                brush = Brush.horizontalGradient(listOf(Color(0xFFFFC845), Color(0xFFFF7AD9), Purple, Cyan)),
-                shadow = Shadow(Purple.copy(.8f), blurRadius = 24f)))
+            Spacer(Modifier.height(36.dp))
+            Box(Modifier.width(220.dp).height(7.dp).clip(CircleShape).background(Color.White.copy(.1f))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(load.value).clip(CircleShape).background(Grad))
+            }
+            Text("${(load.value * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = Color(0xFFB9C4FF))
+            Spacer(Modifier.height(36.dp))
+            Text("بكل فخر صُنع في العراق", textAlign = TextAlign.Center, style = TextStyle(fontFamily = FontFamily.Default,
+                fontSize = 23.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold,
+                brush = Brush.horizontalGradient(listOf(Color(0xFFFFD36B), Color.White, Cyan))))
         }
     }
 
     private fun font(name: String) =
         if (assets.list("")?.contains(name) == true) FontFamily(Font(name, assets)) else FontFamily.Default
-
-    // بوابة تحميل: شهب ملونة تنزل داخل حلقات ضوئية مع شريط يمتلئ
-    @Composable fun Portal() {
-        val t by rememberInfiniteTransition(label = "").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "")
-        val load = remember { Animatable(0f) }
-        LaunchedEffect(Unit) { load.animateTo(1f, tween(3200, easing = FastOutSlowInEasing)) }
-        val colors = listOf(Cyan, Purple, Blue, Color(0xFFFFC845), Color(0xFFFF7AD9))
-        Canvas(Modifier.fillMaxWidth().height(130.dp)) {
-            val w = size.width; val h = size.height
-            val floor = h * .72f
-            for (i in 0 until 15) {
-                val p = (t + i * .137f) % 1f
-                val from = w * (.08f + .84f * ((i * 7) % 15) / 14f)
-                val x = from + (w / 2 - from) * p * p
-                val y = floor * p * p
-                val c = colors[i % colors.size]
-                drawLine(Brush.verticalGradient(listOf(Color.Transparent, c), y - h * .22f, y + 1f),
-                    Offset(x, y - h * .22f), Offset(x, y), 3.dp.toPx(), StrokeCap.Round)
-                drawCircle(c, 3.dp.toPx(), Offset(x, y))
-            }
-            for (k in 0 until 3) {
-                val p = (t + k / 3f) % 1f
-                val rw = w * (.15f + .6f * p)
-                drawOval(colors[k].copy(alpha = 1f - p), Offset((w - rw) / 2, floor - rw * .09f),
-                    androidx.compose.ui.geometry.Size(rw, rw * .18f), style = Stroke(2.5.dp.toPx()))
-            }
-            drawCircle(Brush.radialGradient(listOf(Color.White, Blue.copy(.6f), Color.Transparent), Offset(w / 2, floor), h * .2f),
-                h * .2f, Offset(w / 2, floor))
-            val left = w * .2f
-            val y = h - 5.dp.toPx()
-            drawLine(Color.White.copy(.12f), Offset(left, y), Offset(w - left, y), 6.dp.toPx(), StrokeCap.Round)
-            drawLine(Brush.horizontalGradient(listOf(Cyan, Blue, Purple), left, w - left),
-                Offset(left, y), Offset(left + w * .6f * load.value, y), 6.dp.toPx(), StrokeCap.Round)
-        }
-    }
 
     private fun mb(n: Long) = if (n > 0) String.format(java.util.Locale.US, "%.1f MB", n / 1048576.0) else ""
 
