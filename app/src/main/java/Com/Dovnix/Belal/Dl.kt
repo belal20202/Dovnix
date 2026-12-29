@@ -40,21 +40,61 @@ object Store {
 
 object Engine {
     private var ready = false
+    private var updated = 0L
+
     @Synchronized fun init(c: Context) {
-        if (ready) return
-        YoutubeDL.getInstance().init(c)
-        FFmpeg.getInstance().init(c)
-        val p = c.getSharedPreferences("s", 0)
-        val last = p.getLong("upd", 0L)
-        fun update() {
-            try {
-                YoutubeDL.getInstance().updateYoutubeDL(c, YoutubeDL.UpdateChannel.STABLE)
-                p.edit().putLong("upd", System.currentTimeMillis()).apply()
-            } catch (_: Exception) {}
+        if (!ready) {
+            YoutubeDL.getInstance().init(c)
+            FFmpeg.getInstance().init(c)
+            updated = c.getSharedPreferences("s", 0).getLong("upd", 0L)
+            ready = true
         }
-        // التحديث أول مرة فقط ينتظر، وبعدها مرة يومياً في الخلفية
-        if (last == 0L) update() else if (System.currentTimeMillis() - last > 86_400_000L) Thread { update() }.start()
-        ready = true
+        // أول مرة ننتظر التحديث، وبعدها كل 12 ساعة في الخلفية
+        if (updated == 0L) update(c)
+        else if (System.currentTimeMillis() - updated > 43_200_000L) {
+            updated = System.currentTimeMillis()
+            Thread { update(c) }.start()
+        }
+    }
+
+    @Synchronized fun update(c: Context): Boolean = try {
+        YoutubeDL.getInstance().updateYoutubeDL(c, YoutubeDL.UpdateChannel.STABLE)
+        updated = System.currentTimeMillis()
+        c.getSharedPreferences("s", 0).edit().putLong("upd", updated).apply()
+        true
+    } catch (_: Exception) { false }
+}
+
+object Chime {
+    // نغمة قصيرة هادئة من ثلاث درجات، ولا تعمل في الوضع الصامت
+    fun play(c: Context) {
+        val am = c.getSystemService(android.media.AudioManager::class.java)
+        if (am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL) return
+        try {
+            val rate = 44100
+            val notes = doubleArrayOf(783.99, 987.77, 1318.51)
+            val data = ShortArray(rate * 7 / 10)
+            notes.forEachIndexed { n, f ->
+                val start = n * rate / 9
+                for (i in start until data.size) {
+                    val t = (i - start).toDouble() / rate
+                    val env = kotlin.math.exp(-7.0 * t) * minOf(1.0, t * 200)
+                    data[i] = (data[i] + kotlin.math.sin(2 * Math.PI * f * t) * env * 6000).toInt().toShort()
+                }
+            }
+            val track = android.media.AudioTrack.Builder()
+                .setAudioAttributes(android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).build())
+                .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(rate)
+                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(data.size * 2).build()
+            track.write(data, 0, data.size)
+            track.play()
+            Thread.sleep(800)
+            track.release()
+        } catch (_: Exception) {}
     }
 }
 
@@ -105,7 +145,12 @@ class Dl : Service() {
             val r = YoutubeDLRequest(o.getString("url"))
             r.addOption("--no-playlist")
             r.addOption("-o", "${dir.path}/%(title).60B.%(ext)s")
-            if (o.getBoolean("audio")) { r.addOption("-x"); r.addOption("--audio-format", "mp3") }
+            if (o.getBoolean("audio")) {
+                val m4a = o.getInt("q") == 1
+                r.addOption("-f", if (m4a) "ba[ext=m4a]/ba/b" else "ba/b")
+                r.addOption("-x"); r.addOption("--audio-format", if (m4a) "m4a" else "mp3")
+                if (!m4a) r.addOption("--audio-quality", "192K")
+            }
             else {
                 r.addOption("-f", "bv*[vcodec^=avc]+ba[ext=m4a]/b[vcodec^=avc]/b[format_id=hd]/b[format_id=sd]/bv*+ba/b")
                 r.addOption("-S", "res:${o.getInt("q")},vcodec:h264,acodec:aac")
@@ -113,16 +158,21 @@ class Dl : Service() {
                 r.addOption("--remux-video", "mp4")
             }
             var last = 0L
-            YoutubeDL.getInstance().execute(r, id) { p, _, _ ->
+            fun runEngine() = YoutubeDL.getInstance().execute(r, id) { p, _, _ ->
                 if (p >= 0 && System.currentTimeMillis() - last > 800) {
                     last = System.currentTimeMillis()
                     Store.set(id, "pct", p.toInt()); note(id)
                 }
             }
+            try { runEngine() } catch (e: Exception) {
+                if (o.getString("state") != "run" || !Engine.update(applicationContext)) throw e
+                runEngine()
+            }
             if (o.getString("state") != "run") return
             dir.listFiles()?.forEach { Store.set(id, "uri", publish(it).toString()); Store.set(id, "name", it.name); Store.set(id, "size", it.length()) }
             dir.deleteRecursively()
             Store.set(id, "pct", 100); Store.set(id, "state", "done")
+            if (prefs.getBoolean("sound", true)) Chime.play(this)
         } catch (e: Exception) {
             if (o.getString("state") !in listOf("run", "wait")) return
             Store.set(id, "state", "error")
